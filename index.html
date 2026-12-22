@@ -315,12 +315,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   };
 
   /* ---------- ACP / MACP / promotion schedule ---------- */
-  function buildEvents(reckon, promos, opts, ov) {
+  function buildEvents(reckon, promos, opts, ov, acp12) {
     opts = opts || {}; ov = ov || {};      // ov: dates typed by the user for an ACP/MACP/promotion row {1:Date, 2:Date, 3:Date, p0:Date}
     const e12 = addYears(reckon, 12);
     let e1, l1;
     if (e12 <= D(2008, 8, 31)) { e1 = e12 < D(1999, 8, 9) ? D(1999, 8, 9) : e12; l1 = 'IST. ACP'; }                       // ACP scheme (12 yrs), before 01.09.2008
     else { e1 = addYears(reckon, 10); if (e1 < D(2008, 9, 1)) e1 = D(2008, 9, 1); l1 = '1ST MACP'; }   // MACP scheme (10/20/30 yrs)
+    if (acp12 && !ov[1]) { e1 = e12; l1 = 'IST. ACP'; }        // 1996 batch format: 1st ACP on the 12th anniversary of the appointment, even after 31.08.2008
     if (ov[1]) { e1 = ov[1]; l1 = e1 < D(2008, 9, 1) ? 'IST. ACP' : '1ST MACP'; }
     const all = [
       { date: e1, label: l1, n: 1 },
@@ -577,9 +578,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (!(o.doa instanceof Date) || isNaN(o.doa)) throw new Error('Enter a valid date of appointment.');
     const doa = o.joining || o.doa;                       // service is reckoned from the date of joining when it is given
     if (doa > today) throw new Error('Date of appointment / joining is later than the report date.');
-    const start = o.joining ? o.joining : addDays(o.doa, 1);
     const batch = batchOf(doa);
-    const built = buildEvents(doa, o.promos, o.opts, o.evDates);
+    const b96 = !!(batch && batch.year === 1996);
+    const start = o.joining ? o.joining : (b96 ? o.doa : addDays(o.doa, 1));          // 1996 format: first row = date of appointment
+    const built = buildEvents(doa, o.promos, o.opts, o.evDates, b96);
     const events = built.ev;
     let pre = [], kind, b5F, b5R, startDate = start, gp0 = 2000;
 
