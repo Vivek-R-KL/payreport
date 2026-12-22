@@ -104,6 +104,15 @@ table.pm col.hid{visibility:collapse}
       <button id="admexp">Export settings</button><button id="admimp">Import settings</button><input type="file" id="admfile" accept=".json" style="display:none">
       <button id="admrep" class="pri">Report page</button><button id="admout">Logout</button>
     </div>
+    <details style="margin:6px 0 10px"><summary style="cursor:pointer;font-weight:600">Change admin password</summary>
+      <div class="grid" style="margin-top:8px">
+        <div><label>Current password</label><input id="pwold" type="password" autocomplete="off"></div>
+        <div><label>New password (at least 6 characters)</label><input id="pwnew" type="password" autocomplete="off"></div>
+        <div><label>Confirm new password</label><input id="pwnew2" type="password" autocomplete="off"></div>
+      </div>
+      <div style="margin-top:8px"><button class="pri" id="pwgo">Change password</button></div>
+      <div id="pwmsg"></div>
+    </details>
     <div id="admmsg"></div>
     <div id="admwrap"></div>
   </div>
@@ -647,6 +656,8 @@ if (false && typeof module !== 'undefined') module.exports = CPCEngine;
 'use strict';
 const $=id=>document.getElementById(id);
 const E=CPCEngine;
+/* right-click lock (keyboard keys such as Ctrl+Z / Ctrl+Y are not touched); right-click stays available inside entry fields for paste */
+document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('input,textarea,[contenteditable="true"]'))return;e.preventDefault();});
 let rows=[], batch=[];
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 ['unit','title','sign','rank','appt'].forEach(k=>{const v=store.get('cisf_'+k);if(v)$(k).value=v;});
@@ -1095,8 +1106,18 @@ function admOpen(){
 (function(){const s=$('admY');for(let y=1988;y<=1996;y++){const o=document.createElement('option');o.value=y;o.textContent=y;s.appendChild(o);}})();
 $('admbtn').onclick=()=>{if($('admin').style.display==='block')admClose();else admOpen();};
 $('admx1').onclick=admClose;$('admrep').onclick=()=>{admClose();window.scrollTo(0,0);};
-function admLogin(){
-  if($('admid').value.trim()===ADM_ID&&$('admpw').value===ADM_PW){
+const ADM_PWK='cisf_admin_pw';
+async function hashPw(p){
+  const t='cisf|'+p;
+  if(window.crypto&&crypto.subtle&&window.TextEncoder){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return 's:'+[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+  let x=5381;for(let i=0;i<t.length;i++)x=((x<<5)+x+t.charCodeAt(i))|0;return 'x:'+x;
+}
+async function pwOk(p){const st=store.get(ADM_PWK);if(!st)return p===ADM_PW;
+  if(st[0]==='s'&&!(window.crypto&&crypto.subtle))return false;
+  if(st[0]==='x'){let x=5381;const t='cisf|'+p;for(let i=0;i<t.length;i++)x=((x<<5)+x+t.charCodeAt(i))|0;return st==='x:'+x;}
+  return (await hashPw(p))===st;}
+async function admLogin(){
+  if($('admid').value.trim()===ADM_ID&&await pwOk($('admpw').value)){
     sessionStorage.setItem('cisf_admin_in','1');$('admpw').value='';$('admerr').innerHTML='';admOpen();
   }else $('admerr').innerHTML='<div class="msg err">Wrong login ID or password.</div>';
 }
@@ -1105,6 +1126,17 @@ $('admout').onclick=()=>{sessionStorage.removeItem('cisf_admin_in');admRows=[];a
 function admSwitch(){if(admDirty&&!confirm('Unsaved changes in this table will be lost. Continue?')){$('admY').value=admKeyNow.split('_')[0];$('admH').value=admKeyNow.split('_')[1];return;}admLoad();}
 $('admY').onchange=admSwitch;$('admH').onchange=admSwitch;
 $('admsave').onclick=admSave;
+$('pwgo').onclick=async()=>{
+  const m=(t,c)=>{$('pwmsg').innerHTML='<div class="msg '+c+'">'+esc(t)+'</div>';};
+  const o=$('pwold').value,n=$('pwnew').value,n2=$('pwnew2').value;
+  if(!await pwOk(o))return m('The current password is wrong.','err');
+  if(n.length<6)return m('The new password must have at least 6 characters.','err');
+  if(n!==n2)return m('The new password and its confirmation do not match.','err');
+  if(n===o)return m('The new password must be different from the current one.','err');
+  store.set(ADM_PWK,await hashPw(n));
+  $('pwold').value=$('pwnew').value=$('pwnew2').value='';
+  m('Password changed. Use the new password the next time you log in on this browser.','ok');
+};
 $('admreset').onclick=()=>{if(!confirm('Reset this table to the original format?'))return;delete adm[admKeyNow];store.set(ADM_KEY,JSON.stringify(adm));admLoad();admMsg('Table reset to the original format.','ok');};
 $('admexp').onclick=()=>{
   const b=new Blob([JSON.stringify(adm,null,1)],{type:'application/json'}),a=document.createElement('a');
