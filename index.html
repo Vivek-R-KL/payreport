@@ -12,6 +12,7 @@ body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var
 header{padding:16px 20px;border-bottom:1px solid var(--bd);background:var(--card)}
 header h1{margin:0;font-size:18px}
 body.admmode main>section:not(#admin){display:none!important}
+#bl tr.bro{cursor:pointer}#bl tr.bro:hover td{background:var(--hd)}#bl tr.sel td{background:var(--hl)}
 #newemp{float:right;margin-right:8px;padding:5px 12px;font-size:13px;font-weight:600}
 #admbtn{float:right;padding:5px 12px;font-size:13px}
 #admin h2{margin:0 0 8px;font-size:16px}
@@ -891,7 +892,7 @@ async function buildWB(reps){
 }
 function snapshot(){
   const d=pd($('doa').value);
-  return{cisf:$('cisf').value.trim(),year:d?d.getUTCFullYear():'',title:$('title').value,header:header(),sign:$('sign').value,rows:rows.map(r=>({...r}))};
+  return{cisf:$('cisf').value.trim(),year:d?d.getUTCFullYear():'',form:{cisf:$('cisf').value.trim(),doa:$('doa').value,rank:$('rank').value,name:$('name').value,appt:$('appt').value,unit:$('unit').value,asof:$('asof').value},title:$('title').value,header:header(),sign:$('sign').value,rows:rows.map(r=>({...r}))};
 }
 function save(wb,name){
   return wb.xlsx.writeBuffer().then(buf=>{
@@ -908,7 +909,7 @@ function persistBatch(){
 /* the next employee: every entry field of the previous employee is cleared (title, signature and unit stay) */
 function clearEmployee(){
   ['cisf','doa','rank','name'].forEach(k=>{$(k).value='';});
-  evOv={};rows=[];info=null;empAdded=false;
+  evOv={};rows=[];info=null;empAdded=false;selB=-1;
   $('use94').checked=true;$('b5r').value='3050';
   $('prevcard').style.display='none';$('rep').innerHTML='';$('err').innerHTML='';
   toggleOld();applyBatch();
@@ -929,11 +930,37 @@ $('newemp').onclick=()=>{
   clearEmployee();
 };
 window.addEventListener('beforeunload',e=>{if(rows.length&&!empAdded){e.preventDefault();e.returnValue='';}});
+let selB=-1;
+function parseHdr(b){
+  const p=String(b.header||'').split(' | '),f={cisf:b.cisf};
+  const m=/DOA:\s*(\d\d)\.(\d\d)\.(\d{4})/.exec(b.header||'');if(m)f.doa=m[3]+'-'+m[2]+'-'+m[1];
+  if(p[1]){const w=p[1].split(' ');f.rank=w.shift();f.name=w.join(' ');}
+  if(p[3]&&!/^CISF Unit/.test(p[3]))f.appt=p[3];
+  const u=/CISF Unit:\s*(.*)$/.exec(b.header||'');if(u)f.unit=u[1];
+  return f;
+}
+function loadEmployee(i){
+  const b=batch[i];if(!b)return;
+  if(rows.length&&!empAdded&&!confirm('The employee shown in the preview has not been added to the list. Open the saved employee anyway?'))return;
+  const f=b.form||parseHdr(b);
+  ['cisf','rank','name','appt','unit','doa','asof'].forEach(k=>{if(f[k]!=null&&f[k]!=='')$(k).value=f[k];});
+  if(b.title!=null)$('title').value=b.title;if(b.sign!=null)$('sign').value=b.sign;
+  evOv={};rows=b.rows.map(r=>JSON.parse(JSON.stringify(r)));
+  info={notes:['Opened from the workbook list (saved report). Edit it if needed and click "Add to batch workbook" again to replace the saved copy.'],warnings:[],events:[]};
+  empAdded=true;selB=i;
+  $('err').innerHTML='';toggleOld();applyBatch();render();renderBatch();
+  $('prevcard').scrollIntoView&&$('prevcard').scrollIntoView({behavior:'smooth',block:'start'});
+}
 function renderBatch(){
-  $('bl').innerHTML=batch.length?'<tr><th>#</th><th>Sheet</th><th>Employee</th><th>Rows</th><th></th></tr>'+batch.map((b,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(b.year)+'</td><td>'+esc(b.header)+'</td><td>'+b.rows.length+'</td><td><button class="rb" data-b="'+i+'">&times;</button></td></tr>').join(''):'';
+  $('bl').innerHTML=batch.length?'<tr><th>#</th><th>Sheet</th><th>Employee</th><th>Rows</th><th></th></tr>'+batch.map((b,i)=>'<tr class="bro'+(i===selB?' sel':'')+'" data-o="'+i+'" title="Click to open this employee in the preview"><td>'+(i+1)+'</td><td>'+esc(b.year)+'</td><td>'+esc(b.header)+'</td><td>'+b.rows.length+'</td><td><button class="rb" data-b="'+i+'">&times;</button></td></tr>').join(''):'';
   $('dlb').disabled=!batch.length;
 }
-$('bl').addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(b&&confirm('Remove this employee from the workbook list?')){batch.splice(+b.dataset.b,1);persistBatch();renderBatch();}});
+$('bl').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-b]');
+  if(b){if(confirm('Remove this employee from the workbook list?')){batch.splice(+b.dataset.b,1);selB=-1;persistBatch();renderBatch();}return;}
+  const tr=e.target.closest('tr[data-o]');if(tr)loadEmployee(+tr.dataset.o);
+});
+$('rep').addEventListener('input',()=>{empAdded=false;});
 $('clrb').onclick=()=>{if(batch.length&&!confirm('Remove ALL employees from the workbook list?'))return;batch=[];persistBatch();renderBatch();};
 $('dlb').onclick=()=>{buildWB(batch).then(wb=>save(wb,upWB?upWB.name:'PayFixation_Batch.xlsx')).catch(fail);};
 $('upx').onchange=e=>{
