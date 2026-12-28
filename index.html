@@ -138,7 +138,7 @@ table.pm col.hid{visibility:collapse}
       <div><label>2nd MACP</label><select id="opt2" class="optsel" disabled style="pointer-events:none;opacity:.85"></select></div>
       <div><label>3rd MACP</label><select id="opt3" class="optsel" disabled style="pointer-events:none;opacity:.85"></select></div>
     </div>
-    <small class="mu">These options cannot be changed by hand. 5th CPC period: ACP is always fixed as pay on the ACP date + Rs.100 notional increment, next higher stage of the HC/GD scale. 6th CPC period: if the next 01.07 is less than 6 months after the ACP/MACP date only the Grade Pay changes (basic pay unchanged), otherwise the increment is added on the ACP/MACP date. The options shown here are used for the 7th CPC period and follow the batch format of the appointment year.</small></div>
+    <small class="mu">These options cannot be changed by hand. 5th CPC period: ACP is fixed as pay on the ACP date + Rs.100 notional increment, next higher stage of the HC/GD scale (1988-90 batch formats with Option-II: equal/next stage on the ACP date, benefit from the next increment). 6th CPC period: if the next 01.07 is less than 6 months after the ACP/MACP date only the Grade Pay changes (basic pay unchanged), otherwise the increment is added on the ACP/MACP date. The options shown here are used for the 7th CPC period and follow the batch format of the appointment year.</small></div>
   <div id="oldbox" class="grid" style="display:none;margin-top:12px">
     <div style="display:none"><label>FOR</label><input id="b5f" type="number" value=""></div>
     <div><label>Basic pay on 01.01.1996 (READ, 5th CPC)</label><input id="b5r" type="number" value="3050"></div>
@@ -499,7 +499,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const LIM = D(2006, 1, 1);
     const rdates = [];
     for (let y = start.getUTCFullYear() + 1; y <= 2006; y++) {
-      const d = joiner ? D(y, doa.getUTCMonth() + 1, 1) : D(y, 1, 1);
+      const d = joiner && !batch ? D(y, doa.getUTCMonth() + 1, 1) : D(y, 1, 1);
       if (d > LIM) break;
       rdates.push(d);
     }
@@ -510,9 +510,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     rItems.push({ d: LIM, dd: (rdates.some(d => +d === +LIM) || (batch && joiner)) ? 75 : 0, end: true });   // 1996 format: 3725 -> 3800 on 01.01.2006 for every month of appointment
     const A = acp && acp >= start && acp < LIM ? acp : null;
-    const rl = side5(rItems, R0, A, false);               // ACP rule: pay on the ACP date + Rs.100 notional -> next higher stage of 3200-85-4900
+    const o2b = !!(optII && batch && doa.getUTCFullYear() >= 1988 && doa.getUTCFullYear() <= 1990);
+    const rl = side5(rItems, R0, A, o2b);               // ACP rule: pay on the ACP date + Rs.100 notional -> next higher stage of 3200-85-4900
     const re = rl.pop();
-    const acpRem = ACP5REM(false);
+    const acpRem = ACP5REM(o2b);
     const rows = [first];
     rl.forEach(r => rows.push({ fd: '', fp: '', fg: '', rd: fmt(r.d) + (r.acp ? '  IST. ACP' : ''), rp: r.p, rg: '',
       remark: r.acp ? acpRem : (r.m.k === 'hold' ? 'Scale shown in case: 3050-75-3950-80-4590' : ''), mf: { k: 'static' }, mr: r.m }));
@@ -533,8 +534,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     ];
     const forPay = [3125, 3200, 3275, 3350, 3425, 3500, 3575, 3650];
     const readPay = [3200, 3275, 3350, 3425, 3500, 3575, 3650, 3725];
-    // READ dates: 01.01 every year; the Jan-June format of the 1994 batch shows 01.03 for 2002-2005
-    const readDate = [1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005].map(y => (half === 'JJ' && y >= 2002 ? '01.03.' : '01.01.') + y);
+    // READ dates: 01.01 every year
+    const readDate = [1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005].map(y => '01.01.' + y);
     for (let i = 0; i < 8; i++) rows.push(P('01.10.' + (1998 + i), forPay[i], readDate[i], readPay[i]));
     rows.push(P('01.01.2006', 3650, '01.01.2006', 3800));
     rows.forEach((r, i) => {
@@ -628,7 +629,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const acp5 = events.find(e => e.label === 'IST. ACP' && e.date >= D(1996, 1, 1) && e.date < D(2006, 1, 1));
         const t = rules5(doa, f96, r96, start, acp5 ? acp5.date : null, !acp5 || acp5.opt !== 'date', !!batch);
         if (batch && doa < D(1996, 1, 1)) t.rows.unshift({ fd: '31.12.1995', fp: '', fg: '', rd: '31.12.1995', rp: '', rg: '', remark: '', mf: { k: 'static' }, mr: { k: 'static' } });
-        if (acp5) notes.push('5th CPC ACP on ' + fmt(acp5.date) + ' (scale 3200-85-4900, DoPT OM 09.08.1999): ' + 'pay on the ACP date + Rs.100 notional increment, fixed at the next higher stage of the HC/GD scale; later increments +85 yearly.');
+        if (acp5) notes.push('5th CPC ACP on ' + fmt(acp5.date) + ' (scale 3200-85-4900, DoPT OM 09.08.1999): ' + (batch && acp5.opt !== 'date' && doa.getUTCFullYear() <= 1990 ? 'Option-II (stage on the ACP date, benefit from the next increment date); later increments +85 yearly.' : 'pay on the ACP date + Rs.100 notional increment, fixed at the next higher stage of the HC/GD scale; later increments +85 yearly.'));
         pre = t.rows; b5F = t.b5F; b5R = t.b5R;
         notes.push('5th CPC rows (READ): 3050 scale +75 yearly on 01.01 (row at 10.10.1997 with no change); FOR columns are left blank for manual entry.');
         if (batch && doa >= D(1996, 1, 1)) warnings.push('Batch format ' + batch.year + ' (' + batch.label + '): rows follow the READ FORMATE sheet; the 01.mm dates use the month of appointment.');
