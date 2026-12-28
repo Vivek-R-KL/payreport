@@ -771,7 +771,21 @@ $('rep').addEventListener('input',e=>{
   const r=rows[+td.parentNode.dataset.i];
   if(td.dataset.date){const l=td.querySelector('.lbl');r[td.dataset.k]=joinD(td.querySelector('input').value,l?l.textContent:'');return;}
   r[td.dataset.k]=td.textContent;
+  if(td.dataset.k==='fp')td.dataset.typed=1;
 });
+/* 5th CPC FOR - Pay: the typed value is carried down, +75 on each yearly increment after 10.10.1997 */
+function fillFor5(i){
+  const v=String(rows[i].fp).trim();if(v===''||!isFinite(Number(v)))return;
+  const when=r=>{const m=/(\d\d)\.(\d\d)\.(\d{4})/.exec(r.rd||r.fd||'');return m?m[3]+m[2]+m[1]:'';};
+  let b=Number(v);
+  for(let j=i+1;j<rows.length&&rows[j].era===5;j++){
+    const r=rows[j],d=when(r),m=r.mr||{};
+    if(d&&d<='19971010'){const n=Number(r.fp);if(String(r.fp).trim()!==''&&isFinite(n))b=n;continue;}
+    const same=/hold|court|acp5/.test(m.k||'')||(m.k==='end5'&&!m.add)||/ACP|PROMOTION/.test(r.rd||'');
+    if(!same)b+=75;
+    r.fp=b;
+  }
+}
 /* a date typed / picked on an ACP, MACP or promotion row: the whole calculation is done again for the new date (the option is decided from the date) */
 let pendDate=null,dateT=null;
 function commitDate(inp){
@@ -801,7 +815,8 @@ const PAYK=['fp','fg','rp','rg'];
 function relink(td){
   const k=td.dataset.k;if(!PAYK.includes(k))return;
   const i=+td.parentNode.dataset.i;
-  E.recalc(rows,i,k[0]==='f'?'F':'R',k);
+  if(k==='fp'&&rows[i].era===5){if(td.dataset.typed){delete td.dataset.typed;fillFor5(i);}}
+  else E.recalc(rows,i,k[0]==='f'?'F':'R',k);
   for(let j=i;j<rows.length;j++){const tr=$('rep').querySelector('tr[data-i="'+j+'"]');if(!tr)continue;tr.querySelectorAll('td[data-k]').forEach(c=>{
     if(!PAYK.includes(c.dataset.k)||c===td)return;
     const v=String(rows[j][c.dataset.k]??'');if(c.textContent!==v)c.textContent=v;});}
