@@ -81,6 +81,7 @@ table.pm col.hid{visibility:collapse}
 .calc .ckeys button.w2{grid-column:span 2}
 
 </style>
+<style>.yr{display:block;margin-top:4px;font-size:11px;padding:1px 6px;cursor:pointer}#rep td.pgsel{background:#cfe0ff!important;outline:2px solid #1f4e8c;outline-offset:-2px;color:#000}</style>
 </head>
 <body>
 <header>
@@ -729,7 +730,7 @@ function splitD(v){const m=DRE.exec(String(v==null?'':v));if(!m)return{iso:'',lb
 function joinD(iso,lbl){lbl=(lbl||'').trim();if(!iso)return lbl;const [y,m,d]=iso.split('-');const t=d+'.'+m+'.'+y;return lbl?t+(lbl[0]==='('?' ':'  ')+lbl:t;}
 function cell(r,k){
   if(k==='fd'||k==='rd'){const p=splitD(r[k]);
-    return '<td class="dtc" data-k="'+k+'" data-date="1"><input type="date" value="'+p.iso+'">'+((k==='rd'||p.lbl)?'<div class="lbl" contenteditable="true">'+esc(p.lbl)+'</div>':'')+'</td>';}
+    return '<td class="dtc" data-k="'+k+'" data-date="1"><input type="date" value="'+p.iso+'">'+((k==='rd'||p.lbl)?'<div class="lbl" contenteditable="true">'+esc(p.lbl)+'</div>':'')+(k==='fd'?'<button type="button" class="yr" title="Put this date + 1 year in the next row">+1 year</button>':'')+'</td>';}
   return '<td contenteditable="true" data-k="'+k+'">'+esc(r[k]??'')+'</td>';
 }
 const ERAS=[[5,'4th &amp; 5th CPC (up to 31.12.2005)','Pay'],[6,'6th CPC (01.01.2006 to 31.12.2015)','Basic Pay'],[7,'7th CPC (from 01.01.2016)','Basic Pay (Level / Cell)']];
@@ -809,12 +810,55 @@ $('rep').addEventListener('click',e=>{
   if(b.dataset.a==='del')rows.splice(i,1);else rows.splice(i+1,0,{fd:'',fp:'',fg:'',page:'-do-',rd:'',rp:'',rg:'',remark:'',era:rows[i].era||5});
   render();
 });
+$('rep').addEventListener('click',e=>{
+  const b=e.target.closest('button.yr');if(!b)return;
+  const td=b.closest('td'),i=+td.parentNode.dataset.i,v=td.querySelector('input').value;
+  if(!v){alert('Enter the date in this cell first.');return;}
+  let j=i+1;while(j<rows.length&&isUp(rows[j]))j++;            // ACP / MACP / promotion rows keep their own date
+  const t=$('rep').querySelector('tr[data-i="'+j+'"] td[data-k="fd"]');
+  if(!t){alert('There is no next row. Add a row first.');return;}
+  let [y,m,d]=v.split('-');y=+y+1;if(m==='02'&&d==='29')d='28';
+  const iso=y+'-'+m+'-'+d,l=t.querySelector('.lbl');
+  t.querySelector('input').value=iso;rows[j].fd=joinD(iso,l?l.textContent:'');empAdded=false;
+  t.querySelector('button.yr').focus();
+});
+
+/* ---------- Service Book Page No.: select several cells, then paste ---------- */
+let pgSel=new Set(),pgAnchor=null,pgDrag=false;
+const pgCells=()=>[...$('rep').querySelectorAll('td[data-k="page"]')];
+function pgMark(){pgCells().forEach(c=>c.classList.toggle('pgsel',pgSel.has(c)));}
+function pgRange(a,b){const c=pgCells(),x=c.indexOf(a),y=c.indexOf(b);pgSel=new Set(c.slice(Math.min(x,y),Math.max(x,y)+1));pgMark();}
+function pgSet(v){pgSel.forEach(c=>{if(!c.isConnected)return;c.textContent=v;rows[+c.parentNode.dataset.i].page=v;});empAdded=false;}
+document.addEventListener('mousedown',e=>{
+  const td=e.target.closest&&e.target.closest('#rep td[data-k="page"]');
+  if(!td){pgSel.clear();pgAnchor=null;pgMark();return;}
+  if(e.button!==0)return;
+  if(e.shiftKey&&pgAnchor&&pgAnchor.isConnected){e.preventDefault();pgRange(pgAnchor,td);}
+  else if(e.ctrlKey||e.metaKey){e.preventDefault();pgSel.has(td)?pgSel.delete(td):pgSel.add(td);pgAnchor=td;pgMark();}
+  else{pgAnchor=td;pgSel=new Set([td]);pgDrag=true;pgMark();}
+});
+document.addEventListener('mouseover',e=>{
+  if(!pgDrag)return;const td=e.target.closest&&e.target.closest('#rep td[data-k="page"]');
+  if(!td||!pgAnchor)return;pgRange(pgAnchor,td);if(pgSel.size>1)getSelection().removeAllRanges();
+});
+document.addEventListener('mouseup',()=>{pgDrag=false;});
+document.addEventListener('copy',e=>{
+  if(!pgSel.size||String(getSelection()))return;
+  e.preventDefault();e.clipboardData.setData('text/plain',[...pgSel].map(c=>c.textContent).join('\n'));
+});
+document.addEventListener('paste',e=>{
+  if(pgSel.size<2)return;
+  e.preventDefault();pgSet(e.clipboardData.getData('text/plain').split(/\r?\n/)[0].trim());
+});
+document.addEventListener('keydown',e=>{
+  if(pgSel.size>1&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();pgSet('');}
+});
 $('addrow').onclick=()=>{rows.push({fd:'',fp:'',fg:'',page:'-do-',rd:'',rp:'',rg:'',remark:'',era:rows.length?(rows[rows.length-1].era||5):5});render();};
 $('title').oninput=()=>{$('ptitle').textContent=$('title').value;};
 
 /* ---------- Excel : one sheet per appointment year, every employee on its own printed page ---------- */
 const COLW=[13.2,10.5,9.5,10.5,13.2,10.5,9.5,34],FS=10,LH=13;
-const PS={paperSize:9,orientation:'portrait',fitToPage:false,scale:100,horizontalCentered:true,margins:{left:0.4,right:0.4,top:0.3,bottom:0.3,header:0.1,footer:0.1}};
+const PS={paperSize:9,orientation:'portrait',fitToPage:false,scale:100,horizontalCentered:true,margins:{left:0.2953,right:0.2953,top:0.3,bottom:0.3,header:0.1,footer:0.1}};
 function sheetName(n){return String(n||'Report').replace(/[\\\/\?\*\[\]:]/g,'').slice(0,31)||'Report';}
 function num(v){const s=String(v??'').trim();return(/^\d+(\.\d+)?$/.test(s))?Number(s):v;}
 const wl=(t,w)=>String(t==null?'':t).split('\n').reduce((a,p)=>a+Math.max(1,Math.ceil(p.length/Math.max(4,Math.floor(w*1.12)))),0);
@@ -856,16 +900,15 @@ function writeReport(ws,rep,s){
     });
     setH(r,6);r++;
   });
-  if(typeof PUN!=='undefined'){const q=PUN.xl(ws,rep,r);r=q.r;H+=q.H;}
   ws.getRow(r-1).height=34;H+=28;                                 // empty space after the table, for the signature
   ws.mergeCells(r,6,r+2,8);
   const sg=ws.getCell(r,6);sg.value=rep.sign;sg.font=font;sg.alignment={horizontal:'center',vertical:'middle',wrapText:true};
   for(let i=0;i<3;i++)setH(r+i,LH+4);
-  return{end:r+2,H};
+  return{end:r+2,H,gap:r-1};
 }
 function calcScale(H){
   const widthPt=COLW.reduce((a,w)=>a+w*7+5,0)*0.75;
-  return Math.max(30,Math.floor(Math.min(100,537/widthPt*100,786/H*100)));
+  return Math.max(30,Math.floor(Math.min(100,552/widthPt*100,(760-28.35)/H*100)));
 }
 function lastUsed(ws){for(let r=ws.rowCount;r>=1;r--){if(ws.getRow(r).hasValues)return r;}return 0;}
 /* page breaks are not kept when a workbook is read back: a report starts where a filled row follows two empty rows */
@@ -883,13 +926,23 @@ function addReport(wb,rep){
   else{const lu=lastUsed(ws);s=lu?lu+3:1;}                     // two empty rows between the reports
   COLW.forEach((w,i)=>ws.getColumn(i+1).width=w);
   if(s>1)ws.getRow(s-1).addPageBreak();                          // every employee starts on a new printed page
-  const {H}=writeReport(ws,rep,s);
+  const {H,gap}=writeReport(ws,rep,s);(ws.sigGaps=ws.sigGaps||[]).push(gap);
   const cur=Number(ws.pageSetup&&ws.pageSetup.scale)||100;
   ws.pageSetup=Object.assign({},PS,{scale:Math.min(cur,calcScale(H))});
   return ws;
 }
 function sortSheets(wb){wb.worksheets.forEach(ws=>{const n=Number(ws.name);ws.orderNo=(ws.name.trim()!==''&&isFinite(n))?n:100000+(ws.orderNo||0);});}
 let upWB=null;   // previously downloaded workbook (uploaded) - new reports are added to its sheets
+/* after the scale is final: signature 1 cm lower on paper, columns widened to fill the page between the 0.75 cm margins */
+function fitSheet(ws){
+  if(!ws.sigGaps)return;
+  const k=(Number(ws.pageSetup.scale)||100)/100,widthPt=COLW.reduce((a,w)=>a+w*7+5,0)*0.75,f=Math.max(1,540/(widthPt*k));
+  COLW.forEach((w,i)=>ws.getColumn(i+1).width=Math.floor(((w*7+5)*f-5)/7*100)/100);
+  ws.sigGaps.forEach(n=>ws.getRow(n).height+=28.35/k);
+  /* Excel itself fits the width (and, for one employee, the height) to the paper, whatever the fonts or printer */
+  ws.pageSetup.fitToPage=true;ws.pageSetup.fitToWidth=1;ws.pageSetup.fitToHeight=(ws.rowBreaks&&ws.rowBreaks.length)?0:1;
+  delete ws.sigGaps;
+}
 async function buildWB(reps){
   const wb=new ExcelJS.Workbook();
   if(upWB){await wb.xlsx.load(upWB.buf.slice(0));wb.worksheets.forEach(rebuildBreaks);}
@@ -897,6 +950,7 @@ async function buildWB(reps){
     if(dupIn(wb,rep)&&!confirm('The report of "'+rep.header+'" is already in sheet '+sheetName(rep.year)+'. Add it again?'))continue;
     addReport(wb,rep);
   }
+  wb.worksheets.forEach(fitSheet);
   sortSheets(wb);return wb;
 }
 function snapshot(){
@@ -1390,10 +1444,7 @@ function show(){
   const box=$('punprev');if(!box)return;
   if(!mine().length||!rows.length){box.innerHTML='';return;}
   const c=calc(rows,mine(),ov,$('asof').value);
-  box.innerHTML='<div class="cpch">PUNISHMENT &amp; PAY AMENDMENT HISTORY</div>'+c.warns.map(w=>'<div class="msg warn">'+esc(w)+'</div>').join('')
-   +c.hist.map(h=>'<div style="white-space:pre-wrap;margin:8px 0">'+esc(summary(h))+'</div>').join('')
-   +(c.lines.length?'<p class="mu">READ column only. Type in "Payable pay" to correct a row as per the order; clear it to return to the calculated figure.</p><div class="sheet"><table class="rep"><thead><tr>'+HEAD.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'
-   +c.lines.map(l=>'<tr'+(l.mark?' style="background:'+(l.mark==='res'?'rgba(70,130,220,.2)':'rgba(240,150,40,.22)')+'"':'')+'>'+[dm(l.d),l.label,l.nb,l.ng].map(v=>'<td>'+esc(v)+'</td>').join('')+'<td contenteditable="true" data-ov="'+esc(l.key)+'">'+l.pay+'</td>'+[l.g,status(l),adj(l)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'');
+  box.innerHTML=c.warns.map(w=>'<div class="msg warn">'+esc(w)+'</div>').join('');
 }
 function toggle(){const r=$('p_type').value==='R';document.querySelectorAll('.p_red').forEach(e=>e.style.display=r?'':'none');$('p_nl').textContent=r?'Number of stages reduced':'Number of increments withheld';}
 function reset(){edit=-1;F.forEach(k=>{if(k!=='type')$('p_'+k).value='';});$('p_add').textContent='+ Add Punishment';$('p_err').innerHTML='';}
@@ -1416,26 +1467,12 @@ $('punprev').addEventListener('focusout',e=>{const k=e.target.dataset.ov;if(!k)r
 $('rep').addEventListener('focusout',()=>setTimeout(()=>{if(!$('punprev').contains(document.activeElement))show();},50));
 $('cisf').addEventListener('change',draw);
 
-/* ----- Excel section: adds nothing when there is no punishment ----- */
-function xl(ws,rep,r){
-  const s=r;let H=0;if(!rep.pens||!rep.pens.length)return{r,H};
-  const c=calc(rep.rows,rep.pens,rep.pov,rep.asof),thin={style:'thin'},bd={top:thin,left:thin,bottom:thin,right:thin};
-  const paint=(cell,fill,bold)=>{cell.border=bd;cell.font={name:'Calibri',size:FS,bold:!!bold};if(fill)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:fill}};};
-  const wide=(text,fill,bold)=>{ws.mergeCells(r,1,r,8);const x=ws.getCell(r,1);x.value=text;x.alignment={vertical:'middle',wrapText:true};
-    for(let i=1;i<=8;i++)paint(ws.getCell(r,i),fill,bold);const h=LH*wl(text,TOTW)+4;ws.getRow(r).height=h;H+=h;r++;};
-  const line=(v,fill,bold)=>{let n=1;v.forEach((t,i)=>{const x=ws.getCell(r,i+1);x.value=t;paint(x,fill,bold);x.alignment={vertical:'middle',wrapText:true};n=Math.max(n,wl(t,COLW[i]));});ws.getRow(r).height=LH*n+3;H+=LH*n+3;r++;};
-  wide('PUNISHMENT & PAY AMENDMENT HISTORY',null,true);
-  c.hist.forEach(h=>wide(summary(h),'FFFCE4C4'));
-  if(c.lines.length){line(HEAD,null,true);c.lines.forEach(l=>line([dm(l.d),l.label,l.nb,l.ng,l.pay,l.g,status(l),adj(l)],l.mark==='res'?'FFCFE0F7':l.mark?'FFFCE4C4':null));}
-  c.warns.forEach(w=>wide('Verify: '+w));
-  r++;return{r,H};
-}
 const _render=render;render=function(){_render();draw();};
 const _snap=snapshot;snapshot=function(){const s=_snap(),p=mine();if(p.length){s.pens=p.map(x=>({...x}));s.pov={...ov};s.asof=$('asof').value;}return s;};
 const _load=loadEmployee;loadEmployee=function(i){_load(i);if(selB===i&&batch[i])set(batch[i].pens,batch[i].pov);};
 const _clear=clearEmployee;clearEmployee=function(){_clear();set();};
 toggle();
-return{calc,xl,merged};
+return{calc,merged};
 })();
 })();
 </script>
