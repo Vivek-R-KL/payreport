@@ -157,12 +157,19 @@ CISF UNIT IGI AIRPORT DELHI</textarea></div>
   <div id="err"></div>
 </section>
 
+<section class="card" id="puncard">
+<h2 style="margin:0 0 8px;font-size:16px">PUNISHMENT DETAILS</h2>
+<div class="grid"><div class=""><label for="p_from">Effective From</label><input id="p_from" type="date" ></div><div class=""><label for="p_to">Effective To</label><input id="p_to" type="date" ></div><div class=""><label for="p_type">Nature of punishment</label><select id="p_type"><option value="R">Reduction of Pay</option><option value="W">Withholding of Increment</option></select></div><div class=""><label for="p_n" id="p_nl">Number</label><input id="p_n" type="number" min="1"></div><div class=""><label for="p_y">Duration (years)</label><input id="p_y" type="number" min="0"></div><div class=""><label for="p_m">Duration (months)</label><input id="p_m" type="number" min="0" max="11"></div><div class=""><label for="p_cum">Cumulative effect (postpones future increments)</label><select id="p_cum"><option value="">Select</option><option>Yes</option><option>No</option></select></div><div class="p_red"><label for="p_earn">Earns increments during reduction</label><select id="p_earn"><option value="">Select</option><option>Yes</option><option>No</option></select></div><div class=""><label for="p_rest">Restoration / release date</label><input id="p_rest" type="date" ></div><div class=""><label for="p_rem">Remarks</label><input id="p_rem" type="text" ></div></div>
+<div class="bar"><button type="button" class="pri" id="p_add">+ Add Punishment</button></div>
+<div id="p_err"></div><div id="pnl"></div>
+</section>
 <section class="card" id="prevcard" style="display:none">
   <h2 style="margin:0 0 6px;font-size:16px">Preview <small class="mu">&ndash; FOR date / pay / grade pay are blank: type them in (typing a FOR pay on the 01.01.2006 row fills the FOR 6th and 7th CPC rows); click any cell to edit &ndash; change a READ Pay or Grade Pay value and the rows below recalculate; use + / &times; to add or remove rows</small></h2>
   <div id="warns"></div>
   <div class="sheet"><div id="ptitle" style="text-align:center;padding:6px;border-bottom:1px solid var(--bd);font-weight:600"></div>
   <div id="pinfo" style="text-align:center;padding:6px;border-bottom:1px solid var(--bd)"></div>
   <div id="rep"></div></div>
+  <div id="punprev"></div>
   <div class="sig" id="psign"></div>
   <div class="bar">
     <button class="pri" id="dl">Download Excel (.xlsx) &ndash; this employee</button>
@@ -824,8 +831,9 @@ function writeReport(ws,rep,s){
   setH(r,LH*wl(rep.title,TOTW)+4);setH(r+1,LH*wl(rep.header,TOTW)+4);
   r+=2;
   const heads=pl=>['FOR – Date','FOR – '+pl,'FOR – Grade Pay','Service Book Page No.','READ – Date','READ – '+pl,'READ – Grade Pay','Remarks'];
+  const all=typeof PUN!=='undefined'?PUN.merged(rep):rep.rows;
   ERAS.forEach(([era,title,pl])=>{
-    const rs=rep.rows.filter(x=>(x.era||5)===era);if(!rs.length)return;
+    const rs=all.filter(x=>(x.era||5)===era);if(!rs.length)return;
     ws.mergeCells(r,1,r,8);
     const t=ws.getCell(r,1);t.value=title.replace(/&amp;/g,'&');t.font={...font,bold:true};t.alignment={horizontal:'center',vertical:'middle'};
     for(let c=1;c<=8;c++)ws.getCell(r,c).border=bd;
@@ -842,12 +850,13 @@ function writeReport(ws,rep,s){
         x.alignment={vertical:'middle',horizontal:(k==='page'?'center':'left'),wrapText:true};
         if(typeof v==='string')ln=Math.max(ln,wl(v,COLW[ci]));
       });
-      const kk=isUp(row)?(/PROMOTION/.test(row.rd)?'FFDBE9FB':'FFDFF3D4'):null;
+      const kk=row.pun?'FFFCE4C4':isUp(row)?(/PROMOTION/.test(row.rd)?'FFDBE9FB':'FFDFF3D4'):null;
       if(kk)for(let c=1;c<=8;c++)ws.getCell(r,c).fill={type:'pattern',pattern:'solid',fgColor:{argb:kk}};
       setH(r,LH*ln+2);r++;
     });
     setH(r,6);r++;
   });
+  if(typeof PUN!=='undefined'){const q=PUN.xl(ws,rep,r);r=q.r;H+=q.H;}
   ws.getRow(r-1).height=34;H+=28;                                 // empty space after the table, for the signature
   ws.mergeCells(r,6,r+2,8);
   const sg=ws.getCell(r,6);sg.value=rep.sign;sg.font=font;sg.alignment={horizontal:'center',vertical:'middle',wrapText:true};
@@ -1202,6 +1211,232 @@ $('admfile').onchange=e=>{
 };
 
 applyBatch();
+const PUN=(function(){
+'use strict';
+let list=[],ov={},edit=-1;
+const M=E.MATRIX,num=v=>String(v??'').trim()!==''&&isFinite(+v)?+v:NaN;
+const dt=s=>{const m=/^\s*(\d\d)\.(\d\d)\.(\d{4})/.exec(s||'');return m?m[3]+'-'+m[2]+'-'+m[1]:'';};
+const dm=s=>s?s.split('-').reverse().join('.'):'-';
+const r10=x=>Math.ceil(Math.floor(x+1e-9)/10)*10;
+const lvl=g=>/^L-(\w+)\/C-(\d+)$/i.exec(String(g));
+/* n stages below state s; null = cannot be derived, needs manual entry */
+function down(s,n){
+  if(!s||!n)return s;
+  const L=lvl(s.g);
+  if(L){const a=M[L[1]],c=+L[2]-1-n;if(!a||c<0)return null;return{...s,b:a[c],g:'L-'+L[1]+'/C-'+(c+1)};}
+  let b=s.b;
+  for(let i=0;i<n;i++){
+    if(s.era===6){const g=num(s.g);let x=b-10;while(x>=5200&&x+r10((x+g)*3/100)>b)x-=10;if(isNaN(g)||x<5200)return null;b=x;}
+    else{const sc=[[[3050,75,3950],[3950,80,4590]],[[3200,85,4900]],[[2750,70,3800],[3800,75,4400]]];let st=0;
+      for(const q of sc){const h=q.find(([lo,d,hi])=>b>lo&&b<=hi&&(b-lo)%d===0);if(h){st=h[1];break;}}
+      if(!st)return null;b-=st;}
+  }
+  return{...s,b};
+}
+function refit(f,s){
+  if(!f)return null;
+  if(s.era===6)return{b:r10(f.b*186/100),g:s.g,era:6};
+  const l=E.LV[num(f.g)];if(!l)return null;
+  let i=M[l].findIndex(v=>v*100>=(f.b+num(f.g))*257);if(i<0)i=M[l].length-1;
+  return{b:M[l][i],g:'L-'+l+'/C-'+(i+1),era:7};
+}
+function series(rows){
+  return rows.map((r,i)=>{const m=r.mr||{},b=num(r.rp),d=dt(r.rd);
+    return{d,i,b,g:r.rg,era:r.era||5,label:String(r.rd).replace(/^[\d.]+\s*/,'')||'Pay row',up:m.id!=null,
+      inc:m.k==='inc6'||m.k==='inc7'||(m.k==='inc5'&&m.d>0),fit:m.k==='fit6'||m.k==='fit7',dbl:!!m.dbl||m.n>1};})
+    .filter(x=>x.d&&!isNaN(x.b)).sort((a,c)=>a.d.localeCompare(c.d)||a.i-c.i);
+}
+function missing(p){
+  const m=[];
+  if(!p.from)m.push('Effective From');if(!p.to)m.push('Effective To');
+  if(!(+p.n>=1&&Number.isInteger(+p.n)))m.push(p.type==='R'?'number of stages':'number of increments');
+  if(!p.cum)m.push('cumulative effect');
+  if(p.type==='R'&&!p.earn)m.push('whether increments are earned');
+  if((p.type==='R'||p.cum==='No')&&!p.rest)m.push('restoration date');
+  return m;
+}
+function invalid(p){
+  if(p.from&&p.to&&p.to<p.from)return 'Effective To is earlier than Effective From.';
+  if(p.from&&p.rest&&p.rest<=p.from)return 'Restoration date must be after Effective From.';
+  return '';
+}
+const same=(a,b)=>a&&b&&a.b===b.b&&String(a.g)===String(b.g);
+function calc(rows,pens,over,asof){
+  let S=series(rows);const base=S.map(x=>({...x})),warns=[],hist=[];
+  const ps=[...pens].sort((a,c)=>String(a.from).localeCompare(String(c.from)));
+  ps.forEach((p,a)=>ps.slice(a+1).forEach(q=>{if(p.from&&p.to&&q.from&&q.to&&q.from<=p.to&&p.from<=q.to)warns.push('Overlapping punishment periods: '+dm(p.from)+' and '+dm(q.from)+'. Check the orders and correct the pay by hand.');}));
+  ps.forEach(p=>{
+    const tag='Punishment w.e.f. '+dm(p.from)+': ',h={p,before:null,after:null,restored:null,done:false};hist.push(h);
+    const bad=invalid(p),mis=missing(p);
+    if(bad||mis.length){warns.push(tag+(bad||'not calculated, missing '+mis.join(', ')+'.'));return;}
+    const w=t=>warns.push(tag+t),R=p.rest||'';
+    const pre=[...S].reverse().find(x=>x.d<p.from);
+    if(!pre){w('no pay row exists before this date; not calculated.');return;}
+    if(asof&&p.from>asof){w('starts after the as-on date; not calculated.');return;}
+    [[p.from,'Punishment takes effect','pun'],[R,'Restoration','res']].forEach(([d,label,mark])=>{
+      if(!d||(asof&&d>asof))return;
+      let k=S.findIndex(x=>x.d>d);if(k<0)k=S.length;
+      const prev=S[k-1]||pre;
+      S.splice(k,0,{d,label,mark,b:prev.b,g:prev.g,era:prev.era,i:-1});
+    });
+    const n=+p.n,cum=p.cum==='Yes';let failed=false,frozen=down(pre,n);
+    const inPer=S.filter(x=>x.inc&&x.d>=p.from&&(!R||x.d<R));
+    const held=S.filter(x=>x.inc&&x.d>=p.from).slice(0,n);
+    const out=S.map(x=>{
+      if(x.d<p.from)return x;
+      const during=!R||x.d<R;let y=x;
+      if(p.type==='R'){
+        if(during){if(p.earn==='Yes')y=down(x,n);else{if(x.fit)frozen=refit(frozen,x);y=frozen;}}
+        else if(cum)y=down(x,p.earn==='Yes'?n:inPer.length);
+      }else if(cum||during)y=down(x,held.filter(q=>q.d<=x.d).length);
+      if(!y){failed=true;return x;}
+      return{...x,b:y.b,g:y.g,mark:x.mark||(same(x,y)?'':'pun')};
+    });
+    if(failed)w('some pay stages could not be derived; enter them by hand.');
+    const span=S.filter(x=>x.d>=p.from&&(!R||x.d<=R));
+    if(span.some(x=>x.fit))w('spans a CPC transition; verify the refixation against the order.');
+    if(span.some(x=>x.up))w('an ACP/MACP/promotion falls in the period; check eligibility and fixation by hand.');
+    if(S.some(x=>x.dbl&&x.d>=p.from))w('a row with two increments follows; verify the stages there.');
+    if(p.type==='R'){if(cum&&p.earn==='Yes')w('cumulative effect with increments earned is treated as a permanent '+n+'-stage loss; confirm from the order.');if(R<p.to)w('restoration date is before Effective To.');}
+    else{if(held.length<n)w('only '+held.length+' of '+n+' increment(s) fall within the generated timeline.');
+      if(!cum&&held.some(q=>q.d>=R))w('an increment to be withheld falls on or after restoration; check the duration.');}
+    if(asof&&R>asof)w('restoration is after the as-on date, so it is not yet shown.');
+    h.done=true;h.before=pre;h.after=out.find(x=>x.d===p.from&&x.label==='Punishment takes effect');
+    h.restored=out.find(x=>x.d===R&&x.label==='Restoration');
+    S=out;
+  });
+  const first=ps.filter((p,i)=>hist[i].done).map(p=>p.from).sort()[0];
+  const lines=!first?[]:S.filter(x=>x.d>=first).map(x=>{
+    const o=base.find(y=>y.i===x.i&&x.i>=0)||[...base].reverse().find(y=>y.d<=x.d);
+    const key=x.d+'|'+x.label,v=num((over||{})[key]);
+    let pay=x.b,g=x.g;
+    if(!isNaN(v)){pay=v;const L=lvl(g);if(L){const c=(M[L[1]]||[]).indexOf(v);g=c<0?'L-'+L[1]+' (manual)':'L-'+L[1]+'/C-'+(c+1);}}
+    return{key,i:x.i,era:x.era,d:x.d,label:x.label,nb:o.b,ng:o.g,pay,g,mark:x.mark||'',manual:!isNaN(v)};
+  });
+  return{hist,lines,warns};
+}
+const st=s=>s?s.b+(s.g!==''?' ('+s.g+')':''):'-';
+const summary=h=>{const p=h.p;return (p.type==='R'?'Reduction of pay by '+(p.n||'?')+' stage(s)':'Withholding of '+(p.n||'?')+' increment(s)')
+  +' | Effective '+dm(p.from)+' to '+dm(p.to)+' | Duration: '+(p.y||0)+' yr '+(p.m||0)+' m | Cumulative: '+(p.cum||'?')
+  +(p.type==='R'?' | Earns increments: '+(p.earn||'?'):'')+' | Restoration: '+dm(p.rest)
+  +'\nPay before: '+st(h.before)+' | After punishment: '+st(h.after)+' | After restoration: '+st(h.restored)
+  +(p.rem?'\nRemarks: '+p.rem:'')+(h.done?'':'\nNOT CALCULATED - record incomplete or invalid');};
+const HEAD=['Date','Entry','Normal pay','Normal GP / Level','Payable pay','Payable GP / Level','Status','Adjustment'];
+const status=l=>l.label==='Restoration'?'Restoration':l.mark==='pun'?'Under penalty':'';
+const adj=l=>(l.pay===l.nb?'No change':(l.pay-l.nb>0?'+':'')+(l.pay-l.nb))+(l.manual?' (manual)':'');
+
+/* ----- punishment applied to the READ columns (rows themselves stay at normal pay, so it is never applied twice) ----- */
+function overlay(rs,pens,over,asof){
+  const by=new Map(),extra=[];
+  if(!pens||!pens.length||!rs.length)return{by,extra};
+  let prev=null,wait=[];
+  calc(rs,pens,over,asof).lines.forEach(l=>{
+    if(l.i>=0){
+      if(l.pay!==l.nb||String(l.g)!==String(l.ng)||l.manual)by.set(l.i,l);
+      wait.forEach(e=>e.before=l.i);wait=[];prev=l;
+    }else{
+      const e={l,after:prev&&prev.era===l.era?prev.i:null,before:null};extra.push(e);if(e.after===null)wait.push(e);
+    }
+  });
+  return{by,extra};
+}
+const note=l=>l.label+(l.label==='Restoration'?' of pay':'')+' (normal pay '+l.nb+', payable '+l.pay+')';
+const virt=l=>({fd:'',fp:'',fg:'',page:'',rd:dm(l.d),rp:String(l.pay),rg:l.era===5?'':String(l.g),remark:note(l),era:l.era,pun:true});
+function merged(rep){
+  const {by,extra}=overlay(rep.rows,rep.pens,rep.pov,rep.asof);
+  const out=rep.rows.map((r,i)=>{const l=by.get(i);return l?{...r,rp:String(l.pay),rg:String(l.g)!==String(l.ng)?String(l.g):r.rg,pun:true}:r;});
+  const ref=out.slice();
+  extra.forEach(e=>{
+    let k;
+    if(e.after!==null){k=out.indexOf(ref[e.after])+1;while(k<out.length&&out[k].pun&&!ref.includes(out[k]))k++;}
+    else k=e.before!==null?out.indexOf(ref[e.before]):out.length;
+    out.splice(k,0,virt(e.l));
+  });
+  return out;
+}
+const TINT='rgba(240,150,40,.22)';
+function paintTable(){
+  const root=$('rep');
+  root.querySelectorAll('tr.punx').forEach(t=>t.remove());
+  root.querySelectorAll('td[data-pk]').forEach(td=>{const r=rows[+td.parentNode.dataset.i];td.dataset.k=td.dataset.pk;td.textContent=r?r[td.dataset.pk]??'':'';delete td.dataset.pk;delete td.dataset.ov;td.title='';});
+  root.querySelectorAll('tr[data-pun]').forEach(t=>{t.style.background='';delete t.dataset.pun;});
+  const {by,extra}=overlay(rows,mine(),ov,$('asof').value),tr=i=>root.querySelector('tr[data-i="'+i+'"]');
+  const lock=(td,k,v,l)=>{td.dataset.pk=k;delete td.dataset.k;td.textContent=v;td.title='After punishment. Normal pay: '+l.nb;if(k==='rp')td.dataset.ov=l.key;else td.contentEditable='false';};
+  by.forEach((l,i)=>{const t=tr(i);if(!t)return;t.dataset.pun=1;t.style.background=TINT;
+    const a=t.querySelector('td[data-k="rp"]');if(a)lock(a,'rp',l.pay,l);
+    const g=t.querySelector('td[data-k="rg"]');if(g&&String(l.g)!==String(l.ng))lock(g,'rg',l.g,l);});
+  const last=new Map();
+  extra.forEach(e=>{
+    const v=virt(e.l),n=document.createElement('tr');n.className='punx';n.style.background=TINT;
+    n.innerHTML=KEYS.map(k=>'<td>'+esc(k==='rd'?v.rd:v[k])+'</td>').join('')+'<td></td>';
+    const a=e.after!==null&&tr(e.after),b=e.before!==null&&tr(e.before);
+    if(a){(last.get(a)||a).after(n);last.set(a,n);}else if(b)b.before(n);
+    else{const all=root.querySelectorAll('tbody');if(all.length)all[all.length-1].appendChild(n);}
+  });
+}
+$('rep').addEventListener('focusout',e=>{const k=e.target.dataset&&e.target.dataset.ov;if(!k)return;const v=e.target.textContent.trim();
+  const l=calc(rows,mine(),ov,$('asof').value).lines.find(x=>x.key===k);
+  if(v===String(l&&l.pay))return;if(v&&!isNaN(+v))ov[k]=v;else delete ov[k];empAdded=false;show();});
+
+/* ----- screen ----- */
+const F=['from','to','type','n','y','m','cum','earn','rest','rem'];
+const mine=()=>list.filter(p=>p.cisf===$('cisf').value.trim());
+function draw(){
+  $('pnl').innerHTML=list.map((p,i)=>'<div class="msg '+(missing(p).length||invalid(p)?'warn':'ok')+'"><div style="white-space:pre-wrap">'+esc((i+1)+'. '+summary({p,done:!missing(p).length&&!invalid(p)}).replace(/\nPay before[^\n]*/,''))+(p.cisf!==$('cisf').value.trim()?esc('\nEntered for CISF No. '+p.cisf+' - not applied to this employee'):'')+'</div><button type="button" data-e="'+i+'">Edit</button> <button type="button" data-x="'+i+'">Delete</button></div>').join('');
+  show();
+}
+function show(){
+  paintTable();
+  const box=$('punprev');if(!box)return;
+  if(!mine().length||!rows.length){box.innerHTML='';return;}
+  const c=calc(rows,mine(),ov,$('asof').value);
+  box.innerHTML='<div class="cpch">PUNISHMENT &amp; PAY AMENDMENT HISTORY</div>'+c.warns.map(w=>'<div class="msg warn">'+esc(w)+'</div>').join('')
+   +c.hist.map(h=>'<div style="white-space:pre-wrap;margin:8px 0">'+esc(summary(h))+'</div>').join('')
+   +(c.lines.length?'<p class="mu">READ column only. Type in "Payable pay" to correct a row as per the order; clear it to return to the calculated figure.</p><div class="sheet"><table class="rep"><thead><tr>'+HEAD.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'
+   +c.lines.map(l=>'<tr'+(l.mark?' style="background:'+(l.mark==='res'?'rgba(70,130,220,.2)':'rgba(240,150,40,.22)')+'"':'')+'>'+[dm(l.d),l.label,l.nb,l.ng].map(v=>'<td>'+esc(v)+'</td>').join('')+'<td contenteditable="true" data-ov="'+esc(l.key)+'">'+l.pay+'</td>'+[l.g,status(l),adj(l)].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'');
+}
+function toggle(){const r=$('p_type').value==='R';document.querySelectorAll('.p_red').forEach(e=>e.style.display=r?'':'none');$('p_nl').textContent=r?'Number of stages reduced':'Number of increments withheld';}
+function reset(){edit=-1;F.forEach(k=>{if(k!=='type')$('p_'+k).value='';});$('p_add').textContent='+ Add Punishment';$('p_err').innerHTML='';}
+function set(l,o){list=(l||[]).map(x=>({...x}));ov={...(o||{})};reset();draw();}
+$('p_type').onchange=toggle;
+$('p_add').onclick=()=>{
+  const p={cisf:$('cisf').value.trim()};F.forEach(k=>p[k]=$('p_'+k).value.trim());
+  const bad=!p.cisf?'Enter the CISF No. first.':!p.from?'Enter Effective From.':invalid(p);
+  if(bad){$('p_err').innerHTML='<div class="msg err">'+bad+'</div>';return;}
+  if(edit>=0)list[edit]=p;else list.push(p);
+  ov={};empAdded=false;reset();draw();
+};
+$('pnl').onclick=e=>{const d=e.target.dataset;
+  if(d.e!=null){edit=+d.e;F.forEach(k=>$('p_'+k).value=list[edit][k]||'');toggle();$('p_add').textContent='Save changes';$('p_type').focus();}
+  if(d.x!=null&&confirm('Delete this punishment record?')){list.splice(+d.x,1);ov={};empAdded=false;reset();draw();}
+};
+$('punprev').addEventListener('focusout',e=>{const k=e.target.dataset.ov;if(!k)return;const v=e.target.textContent.trim();
+  const l=calc(rows,mine(),ov,$('asof').value).lines.find(x=>x.key===k);
+  if(v===String(l&&l.pay))return;if(v&&!isNaN(+v))ov[k]=v;else delete ov[k];empAdded=false;show();});
+$('rep').addEventListener('focusout',()=>setTimeout(()=>{if(!$('punprev').contains(document.activeElement))show();},50));
+$('cisf').addEventListener('change',draw);
+
+/* ----- Excel section: adds nothing when there is no punishment ----- */
+function xl(ws,rep,r){
+  const s=r;let H=0;if(!rep.pens||!rep.pens.length)return{r,H};
+  const c=calc(rep.rows,rep.pens,rep.pov,rep.asof),thin={style:'thin'},bd={top:thin,left:thin,bottom:thin,right:thin};
+  const paint=(cell,fill,bold)=>{cell.border=bd;cell.font={name:'Calibri',size:FS,bold:!!bold};if(fill)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:fill}};};
+  const wide=(text,fill,bold)=>{ws.mergeCells(r,1,r,8);const x=ws.getCell(r,1);x.value=text;x.alignment={vertical:'middle',wrapText:true};
+    for(let i=1;i<=8;i++)paint(ws.getCell(r,i),fill,bold);const h=LH*wl(text,TOTW)+4;ws.getRow(r).height=h;H+=h;r++;};
+  const line=(v,fill,bold)=>{let n=1;v.forEach((t,i)=>{const x=ws.getCell(r,i+1);x.value=t;paint(x,fill,bold);x.alignment={vertical:'middle',wrapText:true};n=Math.max(n,wl(t,COLW[i]));});ws.getRow(r).height=LH*n+3;H+=LH*n+3;r++;};
+  wide('PUNISHMENT & PAY AMENDMENT HISTORY',null,true);
+  c.hist.forEach(h=>wide(summary(h),'FFFCE4C4'));
+  if(c.lines.length){line(HEAD,null,true);c.lines.forEach(l=>line([dm(l.d),l.label,l.nb,l.ng,l.pay,l.g,status(l),adj(l)],l.mark==='res'?'FFCFE0F7':l.mark?'FFFCE4C4':null));}
+  c.warns.forEach(w=>wide('Verify: '+w));
+  r++;return{r,H};
+}
+const _render=render;render=function(){_render();draw();};
+const _snap=snapshot;snapshot=function(){const s=_snap(),p=mine();if(p.length){s.pens=p.map(x=>({...x}));s.pov={...ov};s.asof=$('asof').value;}return s;};
+const _load=loadEmployee;loadEmployee=function(i){_load(i);if(selB===i&&batch[i])set(batch[i].pens,batch[i].pov);};
+const _clear=clearEmployee;clearEmployee=function(){_clear();set();};
+toggle();
+return{calc,xl,merged};
+})();
 })();
 </script>
 </body>
