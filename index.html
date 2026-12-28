@@ -392,16 +392,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const y = it.date.getUTCFullYear(), nj = it.date < D(y, 7, 1) ? D(y, 7, 1) : D(y + 1, 7, 1);
             gpOnly = nj < addMonths(it.date, 6);
           }
+          const dbl = !e.promo && !pending && it.date.getUTCMonth() === 6 && it.date.getUTCDate() === 1 && !(it.date < addMonths(L, 6));
+          if (dbl) gpOnly = false;
           if (gpOnly) {                                // option 2: pay fixed from the date of next increment
             pending = true; pendG = oldG;
             remark = e.label + ' GRANTED (fixation from date of next increment) - Grade Pay only now; two increments on next annual increment';
           } else {                                     // option 1: pay fixed from the date of upgradation
-            b += inc6(b, oldG); L = it.date;
+            b += dbl ? rnd10((b + oldG) * 6 / 100) : inc6(b, oldG); L = it.date;
             remark = e.label + ' GRANTED';
           }
           remark += '; Pay band: 5200-20200 + Grade Pay ' + gp;
           if (p.batch) remark = (e.n === 1 || e.promo ? 'Pay band: 5200-20200 + Grade Pay ' + gp : e.label + ' (5200-20200+GP ' + gp + ')') + (gpOnly ? ' (OPTION-II)' : ' (OPTION-1)');
-          push({ date: it.date, label: fmt(it.date) + '  ' + e.label, b, g: gp, remark, kind: 'ev', m: { k: 'ev6', gNew: gp, gpOnly, id: e.promo ? 'p' + e.pi : e.n } });
+          if (dbl) remark += ' (double increment: annual + ' + e.label + ' on the same date)';
+          push({ date: it.date, label: fmt(it.date) + '  ' + e.label, b, g: gp, remark, kind: 'ev', m: { k: 'ev6', gNew: gp, gpOnly, dbl, id: e.promo ? 'p' + e.pi : e.n } });
         } else {
           if (it.date < addMonths(L, 6)) continue;     // < 6 months since last increment
           let dbl = pending;
@@ -427,14 +430,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         const ne = q[0];
         if (ne && ne.date <= today && ne.date <= nextInc) {
           q.shift();
-          const dni = ne.opt === 'dni';
+          const same = !ne.promo && +ne.date === +nextInc, up = same ? (pend7 ? 3 : 2) : 1;
+          const dni = !same && ne.opt === 'dni';
           // option 1: Rule 13 - one increment in the old level, then equal/next higher cell; option 2: level changes now, increment from next increment date
-          const base = dni ? MATRIX[lvl][cell] : MATRIX[lvl][Math.min(cell + 1, MATRIX[lvl].length - 1)];
+          const base = dni ? MATRIX[lvl][cell] : MATRIX[lvl][Math.min(cell + up, MATRIX[lvl].length - 1)];
           gp = ne.gNew; lvl = LV[gp];
           if (!lvl) throw new Error('No pay level mapped for Grade Pay ' + gp);
           cell = firstIdx(lvl, base * 100);
-          push({ date: ne.date, label: fmt(ne.date) + '  ' + ne.label, b: MATRIX[lvl][cell], g: lvlLabel(lvl, cell), remark: p.batch ? ne.label + ' GRANTED; Pay matrix : ' + mRange(lvl) : ne.label + ' GRANTED' + (dni ? ' (fixation from date of next increment)' : '') + ' Pay matrix: ' + mRange(lvl), kind: 'ev', era7: true, m: { k: 'ev7', gNew: gp, dni, id: ne.promo ? 'p' + ne.pi : ne.n } });
-          if (dni) pend7 = true; else nextInc = dniAfter(ne.date);   // Rule 10(2) applies to option 1
+          push({ date: ne.date, label: fmt(ne.date) + '  ' + ne.label, b: MATRIX[lvl][cell], g: lvlLabel(lvl, cell), remark: p.batch ? ne.label + ' GRANTED; Pay matrix : ' + mRange(lvl) : ne.label + ' GRANTED' + (dni ? ' (fixation from date of next increment)' : '') + ' Pay matrix: ' + mRange(lvl) + (same ? ' (double increment: annual + ' + ne.label + ' on the same date)' : ''), kind: 'ev', era7: true, m: { k: 'ev7', gNew: gp, dni, up, id: ne.promo ? 'p' + ne.pi : ne.n } });
+          if (same) { pend7 = false; nextInc = D(ne.date.getUTCFullYear() + 1, ne.date.getUTCMonth() + 1, 1); }
+          else if (dni) pend7 = true; else nextInc = dniAfter(ne.date);   // Rule 10(2) applies to option 1
           continue;
         }
         if (nextInc > today) break;
@@ -572,7 +577,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         case 'end5': b += m.add; break;
         case 'fit6': b = rnd10(b * 186 / 100); { let ng = num(r[G]); if (isNaN(ng)) ng = num(r[G2]); if (!isNaN(ng)) g = ng; r[G] = g; } break;
         case 'ev6':
-          if (!m.gpOnly) b += inc6(b, g); else pg = g;
+          if (!m.gpOnly) b += m.dbl ? rnd10((b + g) * 6 / 100) : inc6(b, g); else pg = g;
           g = m.gNew; r[G] = g; break;
         case 'inc6':
           if (m.dbl) { const i1 = inc6(b, pg); b += i1 + inc6(b + i1, pg); } else b += inc6(b, g);
@@ -580,7 +585,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         case 'fit7':
           lvl = LV[g]; if (!lvl) return; cell = firstIdx(lvl, (b + g) * 257); b = MATRIX[lvl][cell]; r[G] = lvlLabel(lvl, cell); break;
         case 'ev7':
-          if (!lvl) return; { const base = m.dni ? MATRIX[lvl][cell] : MATRIX[lvl][Math.min(cell + 1, MATRIX[lvl].length - 1)]; lvl = LV[m.gNew]; if (!lvl) return; cell = firstIdx(lvl, base * 100); } b = MATRIX[lvl][cell]; r[G] = lvlLabel(lvl, cell); break;
+          if (!lvl) return; { const base = m.dni ? MATRIX[lvl][cell] : MATRIX[lvl][Math.min(cell + (m.up || 1), MATRIX[lvl].length - 1)]; lvl = LV[m.gNew]; if (!lvl) return; cell = firstIdx(lvl, base * 100); } b = MATRIX[lvl][cell]; r[G] = lvlLabel(lvl, cell); break;
         case 'inc7':
           if (!lvl) return; cell = Math.min(cell + m.n, MATRIX[lvl].length - 1); b = MATRIX[lvl][cell]; r[G] = lvlLabel(lvl, cell); break;
       }
